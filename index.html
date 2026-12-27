@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>для тебя 🌸</title>
+    <script src="https://telegram.org"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            background-color: #080408;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            width: 100vw;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        canvas {
+            display: block;
+        }
+        #start-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(8, 4, 8, 0.92);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 10;
+            transition: opacity 0.6s ease;
+        }
+        #start-btn {
+            background: linear-gradient(135deg, #ff2a6d, #ff5e8e);
+            color: #fff;
+            border: none;
+            padding: 14px 34px;
+            font-size: 17px;
+            font-weight: 600;
+            border-radius: 999px;
+            cursor: pointer;
+            box-shadow: 0 0 25px rgba(255, 42, 109, 0.5);
+            letter-spacing: 0.4px;
+            animation: pulseBtn 1.8s infinite ease-in-out;
+        }
+        @keyframes pulseBtn {
+            0%, 100% { transform: scale(1); box-shadow: 0 0 20px rgba(255, 42, 109, 0.45); }
+            50% { transform: scale(1.05); box-shadow: 0 0 32px rgba(255, 42, 109, 0.75); }
+        }
+    </style>
+</head>
+<body>
+    <div id="start-overlay">
+        <button id="start-btn">для тебя 🌸</button>
+    </div>
+
+    <audio id="bg-music" src="music.mp3" preload="auto"></audio>
+    <canvas id="canvas"></canvas>
+
+    <script>
+        if (window.Telegram && window.Telegram.WebApp) {
+            window.Telegram.WebApp.ready();
+            window.Telegram.WebApp.expand();
+            window.Telegram.WebApp.setHeaderColor('#080408');
+            window.Telegram.WebApp.setBackgroundColor('#080408');
+        }
+
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const audio = document.getElementById('bg-music');
+        const overlay = document.getElementById('start-overlay');
+        const startBtn = document.getElementById('start-btn');
+
+        const AUDIO_START_SEC = 138.0;
+        const DISSOLVE_START = 15.5;
+        const DISSOLVE_DURATION = 3.5;
+
+        let width, height, minSide;
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+            minSide = Math.min(width, height);
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        const SYMBOLS = ["♥", "✦", "•", "✧", "·"];
+        const TOTAL_POINTS = 3200;
+        const SPARKS_COUNT = 260;
+
+        const heartPoints = [];
+        const sparks = [];
+
+        function heartImplicit(x, y, z) {
+            const x2 = x * x;
+            const y2 = y * y;
+            const z2 = z * z;
+            const y3 = y2 * y;
+            const a = x2 + 2.25 * z2 + y2 - 1;
+            return a * a * a - x2 * y3 - 0.1125 * z2 * y3;
+        }
+
+        const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+        for (let i = 0; i < TOTAL_POINTS; i++) {
+            const dy = 1 - (i / (TOTAL_POINTS - 1)) * 2;
+            const r = Math.sqrt(Math.max(0, 1 - dy * dy));
+            const theta = goldenAngle * i;
+            const dx = Math.cos(theta) * r;
+            const dz = Math.sin(theta) * r;
+
+            let low = 0.0;
+            let high = 1.6;
+            for (let step = 0; step < 18; step++) {
+                const mid = (low + high) * 0.5;
+                if (heartImplicit(dx * mid, dy * mid, dz * mid) < 0) {
+                    low = mid;
+                } else {
+                    high = mid;
+                }
+            }
+
+            const dist = (low + high) * 0.5;
+            const x = dx * dist * 14.0;
+            const y = -dy * dist * 14.0 + 3.2;
+            const z = dz * dist * 14.0;
+
+            const outLen = Math.hypot(x, y, z) || 1;
+            const scatterSpeed = 3.5 + Math.random() * 8.5;
+            const symbol = i % 3 === 0 ? "♥" : SYMBOLS[i % SYMBOLS.length];
+
+            heartPoints.push({
+                tx: x,
+                ty: y,
+                tz: z,
+                cx: (Math.random() - 0.5) * 110,
+                cy: (Math.random() - 0.5) * 110,
+                cz: (Math.random() - 0.5) * 110,
+                vx: (x / outLen) * scatterSpeed + (Math.random() - 0.3) * 4.2,
+                vy: (y / outLen) * scatterSpeed - Math.random() * 3.2,
+                vz: (z / outLen) * scatterSpeed + (Math.random() - 0.5) * 4.2,
+                phase: Math.random() * Math.PI * 2,
+                shade: 0.75 + 0.25 * Math.sin(i * 0.37),
+                symbol: symbol
+            });
+        }
+        function createSpark(initial = false) {
+            const base = heartPoints[Math.floor(Math.random() * heartPoints.length)];
+            return {
+                x: base.tx,
+                y: base.ty,
+                z: base.tz,
+                vx: (Math.random() - 0.25) * 0.22,
+                vy: (Math.random() - 0.6) * 0.22,
+                vz: (Math.random() - 0.5) * 0.22,
+                phase: Math.random() * Math.PI * 2,
+                life: initial ? Math.random() : 1.0,
+                decay: 0.004 + Math.random() * 0.006,
+                size: 1 + Math.random() * 1.8
+            };
+        }
+
+        for (let i = 0; i < SPARKS_COUNT; i++) {
+            sparks.push(createSpark(true));
+        }
+
+        let started = false;
+        let time = 0;
+        let lastTime = 0;
+
+        startBtn.addEventListener('click', () => {
+            if (started) return;
+            started = true;
+
+            try {
+                if (AUDIO_START_SEC > 0) {
+                    audio.currentTime = AUDIO_START_SEC;
+                }
+                audio.volume = 1.0;
+                audio.play().catch(() => {});
+            } catch (e) {}
+
+            overlay.style.opacity = '0';
+            setTimeout(() => { overlay.style.display = 'none'; }, 600);
+
+            lastTime = performance.now();
+            requestAnimationFrame(animate);
+        });
+
+        function animate(now) {
+            const dt = Math.min((now - lastTime) / 1000, 0.1);
+            lastTime = now;
+            time += dt;
+
+            const dissolveProgress = time <= DISSOLVE_START
+                ? 0
+                : Math.min(1, (time - DISSOLVE_START) / DISSOLVE_DURATION);
+            const globalAlpha = 1 - dissolveProgress;
+
+            if (!audio.paused) {
+                audio.volume = Math.max(0, globalAlpha);
+                if (globalAlpha <= 0) {
+                    audio.pause();
+                }
+            }
+
+            ctx.fillStyle = 'rgba(8, 4, 8, 0.42)';
+            ctx.fillRect(0, 0, width, height);
+
+            if (globalAlpha <= 0) {
+                return;
+            }
+
+            const beatStrength = 1 - dissolveProgress;
+            const beat = (Math.pow(Math.sin(time * 2.8), 4) * 0.075 + Math.sin(time * 5.6) * 0.015) * beatStrength;
+            const pulse = 1.0 + beat;
+
+            const angleY = time * 0.55;
+            const cosA = Math.cos(angleY);
+            const sinA = Math.sin(angleY);
+
+            const baseScale = (minSide / 54) * pulse;
+            const renderList = [];
+
+            for (let i = 0; i < heartPoints.length; i++) {
+                const p = heartPoints[i];
+
+                if (time <= DISSOLVE_START) {
+                    p.cx += (p.tx - p.cx) * 0.065;
+                    p.cy += (p.ty - p.cy) * 0.065;
+                    p.cz += (p.tz - p.cz) * 0.065;
+                } else {
+                    p.cx += p.vx * dt;
+                    p.cy += p.vy * dt + Math.sin(time * 3.5 + p.phase) * 1.4 * dt;
+                    p.cz += p.vz * dt;
+                }
+
+                const rx = p.cx * cosA - p.cz * sinA;
+                const rz = p.cx * sinA + p.cz * cosA;
+                const ry = p.cy;
+
+                const perspective = 36 / (36 + rz);
+                const sx = width / 2 + rx * baseScale * perspective;
+                const sy = height / 2 + ry * baseScale * perspective;
+
+                renderList.push({
+                    type: 'symbol',
+                    z: rz,
+                    x: sx,
+                    y: sy,
+                    scale: perspective,
+                    shade: p.shade,
+                    symbol: p.symbol
+                });
+            }
+
+            for (let i = 0; i < sparks.length; i++) {
+                const s = sparks[i];
+                s.x += s.vx * (1 + dissolveProgress * 2.5);
+                s.y += s.vy * (1 + dissolveProgress * 2.5) + Math.sin(time * 3 + s.phase) * 0.04;
+                s.z += s.vz * (1 + dissolveProgress * 2.5);
+                s.life -= s.decay;
+
+                if (s.life <= 0) {
+                    if (time <= DISSOLVE_START) {
+                        sparks[i] = createSpark(false);
+                    }
+                    continue;
+                }
+
+                const rx = s.x * cosA - s.z * sinA;
+                const rz = s.x * sinA + s.z * cosA;
+                const perspective = 36 / (36 + rz);
+
+                renderList.push({
+                    type: 'spark',
+                    z: rz,
+                    x: width / 2 + rx * baseScale * perspective,
+                    y: height / 2 + s.y * baseScale * perspective,
+                    alpha: s.life * globalAlpha,
+                    size: s.size * perspective
+                });
+            }
+
+            renderList.sort((a, b) => b.z - a.z);
+
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+
+            for (let i = 0; i < renderList.length; i++) {
+                const item = renderList[i];
+
+                if (item.type === 'symbol') {
+                    const depth = Math.max(0.22, Math.min(1.0, (12 - item.z) / 20));
+                    const r = Math.floor(255 * depth * item.shade);
+                    const g = Math.floor(45 * depth * item.shade);
+                    const b = Math.floor(105 * depth * item.shade);
+
+                    const fontSize = Math.max(5, Math.round(8.5 * item.scale));
+                    ctx.font = `${fontSize}px sans-serif`;
+                    ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${globalAlpha})`;
+                    ctx.fillText(item.symbol, item.x, item.y);
+                } else {
+                    ctx.fillStyle = `rgba(255, 95, 145, ${item.alpha * 0.85})`;
+                    ctx.beginPath();
+                    ctx.arc(item.x, item.y, Math.max(0.8, item.size), 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+
+            requestAnimationFrame(animate);
+        }
+    </script>
+</body>
+</html>
